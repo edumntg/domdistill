@@ -122,7 +122,14 @@ pub fn distill_markdown(
         while cut > 0 && !cleaned.is_char_boundary(cut) {
             cut -= 1;
         }
-        format!("{}\n...[truncated]", &cleaned[..cut])
+        // Prefer cutting cleanly at a newline or word boundary so words/links aren't sliced in half
+        let slice = &cleaned[..cut];
+        let clean_cut = slice
+            .rfind('\n')
+            .filter(|&pos| pos > max_bytes / 2)
+            .or_else(|| slice.rfind(' ').filter(|&pos| pos > max_bytes / 2))
+            .unwrap_or(cut);
+        format!("{}\n...[truncated]", cleaned[..clean_cut].trim_end())
     } else {
         cleaned
     };
