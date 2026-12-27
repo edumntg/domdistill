@@ -23,6 +23,18 @@ Current web reading and browser automation for AI agents suffers from severe ine
 
 ## Benchmarks (Before vs. After)
 
+### 1. Real-World Public Websites Benchmark
+
+Measured live using [`bench/benchmark_real.sh`](./bench/benchmark_real.sh) against public websites (raw `curl -sL` HTML vs `domdistill`):
+
+| Website | Before (`curl` raw HTML) | After (`domdistill read`) | After (`domdistill interactive`) | Token Savings (`read` / `interactive`) |
+| --- | --- | --- | --- | --- |
+| `https://www.rust-lang.org/` | 163 ms, ~4,613 tokens | ~859 tokens | 171 ms, ~639 tokens | **81.4% / 86.1% fewer tokens** |
+| `https://docs.rs/tokio/latest/tokio/` | 224 ms, ~10,995 tokens | **88 ms**, ~1,493 tokens | **87 ms**, ~552 tokens | **86.4% / 95.0% fewer tokens** |
+| `https://news.ycombinator.com/` | 695 ms, ~8,233 tokens | **502 ms**, ~988 tokens | **568 ms**, ~735 tokens | **88.0% / 91.1% fewer tokens** |
+
+### 2. Local 43 KB SPA/Docs Page Benchmark
+
 Measured using [`bench/benchmark.sh`](./bench/benchmark.sh) on a realistic 43 KB SPA/docs HTML page (with embedded JS chunks, CSS rules, navbar, cookie banner, and footer):
 
 | Mode | Latency | Output Size | Est. Tokens (~4B/tok) | Savings |
