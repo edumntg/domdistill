@@ -1,51 +1,56 @@
 # domdistill
 
-**A semantic, token-first headless browser and web extractor built exclusively for AI agents, written in Rust.**
+**A semantic, token-first web extractor and interactive DOM distiller built exclusively for AI agents, written in Rust.**
+
+> **For AI Agents:** See [`SKILL.md`](./SKILL.md) for compact, zero-fluff usage instructions.
 
 ---
 
 ## Why This Exists
 
-Current browser automation for AI agents (Playwright, Puppeteer, Selenium, or screenshot-based vision loops) suffers from severe inefficiencies:
+Current web reading and browser automation for AI agents suffers from severe inefficiencies:
 
-1. **Massive DOM & Token Bloat:** Raw HTML pages contain megabytes of `<script>`, `<style>`, SVG paths, tracking pixels, and nested layout `<div>`s that overwhelm LLM context windows.
-2. **Expensive Vision Loops:** Taking full-page screenshots and sending images to multimodal models is slow, costly, and imprecise for small UI targets.
-3. **Brittle Selectors:** Agents guessing CSS selectors or XPaths break constantly on dynamic class names and hydrated SPAs.
+1. **Massive DOM & Token Bloat:** Raw HTML pages contain tens of kilobytes of `<script>`, `<style>`, `<svg>`, tracking payloads, navbars, cookie banners, and nested layout `<div>`s that flood LLM context windows.
+2. **Brittle Selectors:** Agents guessing CSS selectors or XPaths break constantly on dynamic classes and hidden inputs.
 
 ## The Solution
 
-`domdistill` strips away visual presentation and exposes the web purely as a **compact semantic interaction tree and clean Markdown**:
+`domdistill` parses HTML natively with `html5ever`/`scraper` and emits only high-signal content or a compact short-ID interaction tree:
 
-- **Compact Action Tree:** Connects over Chrome DevTools Protocol (CDP) and emits only visible, interactive, and meaningful elements with short deterministic IDs:
-  ```text
-  [1] input[email] "Email address" (value="")
-  [2] input[password] "Password"
-  [3] button "Sign in"
-  ```
-- **Short-ID Interactions:** Agents act via `click #3`, `type #1 "user@example.com"`, or `select #5 "option"` without writing fragile CSS/XPath selectors.
-- **Clean Content Extraction:** Converts documentation, articles, and search results into minimal Markdown, removing navbars, cookie banners, ads, and boilerplate.
-- **Deterministic Network/DOM Settling:** Built-in idle detection so agents never have to guess arbitrary `sleep` durations.
+- **Clean Markdown Extraction (`read`):** Strips scripts, styles, nav/footer/cookie boilerplate, prioritizes `<main>`/`<article>`, preserves headings/links/code blocks, and enforces strict `--max-tokens` budgets.
+- **Compact Interactive Tree (`interactive`):** Emits visible interactive elements (`input`, `button`, `a`, `textarea`, `select`, ARIA roles) with deterministic short IDs (`[1]`, `[2]`, ...) and exact CSS selectors while skipping hidden inputs.
+- **Deduplicated Links (`links`):** Resolves relative URLs against the page's base URL and supports substring filtering.
 
-## Planned Interface
+## Benchmarks (Before vs. After)
+
+Measured using [`bench/benchmark.sh`](./bench/benchmark.sh) on a realistic 43 KB SPA/docs HTML page (with embedded JS chunks, CSS rules, navbar, cookie banner, and footer):
+
+| Mode | Latency | Output Size | Est. Tokens (~4B/tok) | Savings |
+| --- | --- | --- | --- | --- |
+| Before: raw HTML (`cat`/`curl`) | 9 ms | 43,411 bytes | ~10,853 tokens | baseline |
+| After: `domdistill read` | **6 ms** | **299 bytes** | **~75 tokens** | **99.3% fewer tokens (144.7x)** |
+| After: `domdistill interactive` | **7 ms** | **1,046 bytes** | **~262 tokens** | **97.6% fewer tokens (41.4x)** |
+
+Live HTTPS verification on `https://example.com/`: 577 bytes -> 174 bytes (**69.8% reduction**).
+
+## Usage
 
 ```bash
-# Open a URL and return the compact interactive tree + clean markdown
-domdistill open "https://example.com/login" --mode interactive --json
+cargo build --release
 
-# Interact using short element IDs from the distilled tree
-domdistill act --session s1 --click 3 --wait-idle --json
+# Extract clean Markdown from a live URL or local HTML file
+domdistill read "https://example.com" --max-tokens 2000 --json
 
-# Extract pure readable content as Markdown
-domdistill read "https://docs.rs/tokio" --max-tokens 3000
+# Extract compact short-ID interactive elements
+domdistill interactive ./login.html --json
+
+# Extract deduplicated links
+domdistill links "https://example.com" --json
 ```
 
-## Why Rust
+## Testing
 
-- **High-Speed HTML/DOM Processing:** Fast streaming HTML parsing and readability distillation with minimal memory footprint.
-- **Async CDP Control:** `tokio`-based WebSocket/CDP orchestration handles multiple headless tabs concurrently with low latency and zero Node.js runtime overhead.
-
-## Roadmap
-
-- [ ] **Phase 1 (MVP):** Static HTTP fetcher + readability-to-Markdown distiller with strict token budgeting.
-- [ ] **Phase 2:** Headless Chromium CDP driver with compact accessibility/action tree generation and short-ID `click`/`type`/`navigate` commands.
-- [ ] **Phase 3:** Persistent browser session daemon and MCP tool server.
+```bash
+cargo test
+./bench/benchmark.sh
+```
