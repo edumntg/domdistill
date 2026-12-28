@@ -1,8 +1,29 @@
 use anyhow::{Context, Result};
 use std::fs;
 use std::io::{self, Read};
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
+
+static HTTP_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+
+fn shared_agent(timeout_secs: u64) -> ureq::Agent {
+    if timeout_secs == 15 {
+        HTTP_AGENT
+            .get_or_init(|| {
+                ureq::AgentBuilder::new()
+                    .timeout(Duration::from_secs(15))
+                    .user_agent("domdistill/0.2 (AI-Agent-Reader)")
+                    .build()
+            })
+            .clone()
+    } else {
+        ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(timeout_secs))
+            .user_agent("domdistill/0.2 (AI-Agent-Reader)")
+            .build()
+    }
+}
 
 pub struct FetchedDoc {
     pub source: String,
@@ -22,10 +43,7 @@ pub fn load_html(target: &str, timeout_secs: u64) -> Result<FetchedDoc> {
     }
 
     if target.starts_with("http://") || target.starts_with("https://") {
-        let agent = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(timeout_secs))
-            .user_agent("domdistill/0.1 (AI-Agent-Reader)")
-            .build();
+        let agent = shared_agent(timeout_secs);
         let resp = agent
             .get(target)
             .call()
@@ -53,7 +71,10 @@ pub fn load_html(target: &str, timeout_secs: u64) -> Result<FetchedDoc> {
 
 pub fn resolve_href(base: Option<&Url>, href: &str) -> String {
     let trimmed = href.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("javascript:") {
+    if trimmed.is_empty()
+        || trimmed.starts_with('#')
+        || trimmed.len() >= 11 && trimmed.as_bytes()[..11].eq_ignore_ascii_case(b"javascript:")
+    {
         return trimmed.to_string();
     }
     if let Some(b) = base {

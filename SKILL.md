@@ -1,29 +1,37 @@
 ---
 name: domdistill
-description: Token-first HTML/web distiller for AI agents. Strips scripts, styles, nav/footer boilerplate, and emits clean Markdown or a compact short-ID interactive element tree. Use instead of raw curl/HTML dumps.
+description: Token-first HTML/web distiller, component extractor, and component finder for AI agents. Emits clean Markdown, page outlines, specific CSS components, or short-ID interactive trees.
 ---
 
 # domdistill
 
-Extract clean readable Markdown or a compact interactive element tree from URLs or local HTML files with strict token budgets.
+Extract clean Markdown, page outlines, specific UI components, or interactive element trees from URLs, local HTML files, or stdin (`-`).
 
 ## Commands
 
-1. **Read page content as clean Markdown**:
+1. **Map page structure first (headings + forms/tables/landmarks)**:
    ```bash
-   domdistill read <url-or-html-file> --max-tokens 2000 --json
+   domdistill outline <url-or-file> --json
    ```
-   Returns: `source`, `title`, `raw_tokens_est`, `distilled_tokens_est`, `savings_pct`, `truncated`, `markdown`.
-
-2. **Extract compact interactive element tree (short IDs for forms/buttons/links)**:
+2. **Read full page, specific heading section, or CSS selector as Markdown**:
    ```bash
-   domdistill interactive <url-or-html-file> --max-elements 100 --json
+   domdistill read <url-or-file> --max-tokens 2000 --json
+   domdistill read <url-or-file> --section "Getting Started" --json
+   domdistill read <url-or-file> --selector "article.post" --json
    ```
-   Returns elements with deterministic short `id`, `tag`, `role`, `label`, `name`, `input_type`, `value`, `href`, and `selector`.
-
-3. **Extract deduplicated links**:
+3. **Extract a specific component (with attributes + Markdown)**:
    ```bash
-   domdistill links <url-or-html-file> [--filter <substring>] --json
+   domdistill component <url-or-file> --selector "#pricing-card" [--all] --json
    ```
-
-Pass `-` as the input path to read HTML from stdin.
+4. **Search for a specific component by text, label, placeholder, id, or role**:
+   ```bash
+   domdistill find <url-or-file> --query "Sign in" [--tag button|input|a] [--role button] --json
+   ```
+5. **Extract short-ID interactive controls (optionally scoped to a form/modal)**:
+   ```bash
+   domdistill interactive <url-or-file> [--selector "#login-form"] --max-elements 100 --json
+   ```
+6. **Extract deduplicated resolved links**:
+   ```bash
+   domdistill links <url-or-file> [--filter <substring>] --json
+   ```

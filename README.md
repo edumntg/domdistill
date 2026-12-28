@@ -17,9 +17,20 @@ Current web reading and browser automation for AI agents suffers from severe ine
 
 `domdistill` parses HTML natively with `html5ever`/`scraper` and emits only high-signal content or a compact short-ID interaction tree:
 
-- **Clean Markdown Extraction (`read`):** Strips scripts, styles, nav/footer/cookie boilerplate, prioritizes `<main>`/`<article>`, preserves headings/links/code blocks, and enforces strict `--max-tokens` budgets.
-- **Compact Interactive Tree (`interactive`):** Emits visible interactive elements (`input`, `button`, `a`, `textarea`, `select`, ARIA roles) with deterministic short IDs (`[1]`, `[2]`, ...) and exact CSS selectors while skipping hidden inputs.
-- **Deduplicated Links (`links`):** Resolves relative URLs against the page's base URL and supports substring filtering.
+- **Page Structural Map (`outline`):** Map headings (`h1`..`h6`) and semantic landmarks (`main`, `form`, `table`, `nav`) with CSS selectors in ~50 tokens before reading details.
+- **Clean Markdown Extraction (`read`):** Extract full pages, a specific heading section (`--section "Getting Started"`), or a CSS selector (`--selector "article"`) with strict `--max-tokens` budgets and clean line-boundary truncation.
+- **Specific Component Extraction & Search (`component`, `find`):** Pull one or `--all` UI components by CSS selector (`#pricing-card`, `[data-testid="hero"]`), or search components by visible text, placeholder, `aria-label`, `id`, `--tag`, or `--role`.
+- **Compact Interactive Tree (`interactive`):** Emits visible interactive controls (`input`, `button`, `a`, `textarea`, `select`, ARIA roles) with short IDs (`[1]`, `[2]`), optionally scoped to a specific form/modal (`--selector "#login-form"`).
+- **Deduplicated Links (`links`):** Resolves relative URLs and filters out `javascript:` anchors.
+
+## v0.2 Speed Optimizations (v0.1 → v0.2)
+
+`v0.2` adds a single-pass SIMD (`memchr`) byte pre-filter that strips `<script>`, `<style>`, `<svg>`, `<noscript>`, `<!--...-->`, `<nav>`, `<footer>`, and `<aside>` blocks and isolates `<main>` *before* `html5ever` constructs DOM nodes, bypasses CSS selector matching on full-tree scans, pools TLS HTTP agents, and enables full LTO:
+
+| Workload | `v0.1` Latency | `v0.2` Latency | Speedup |
+| --- | --- | --- | --- |
+| `domdistill read` (700 KB Next.js/SPA docs HTML) | 10.43 ms | **4.36 ms** | **2.39x faster** |
+| `domdistill interactive` (700 KB SPA HTML) | 7.31 ms | **4.89 ms** | **1.49x faster** (>2.2x in-process) |
 
 ## Benchmarks (Before vs. After)
 
@@ -67,11 +78,19 @@ domdistill --version
 ## Usage
 
 ```bash
-# Extract clean Markdown from a live URL or local HTML file
-domdistill read "https://example.com" --max-tokens 2000 --json
+# Map page headings and landmarks first
+domdistill outline "https://www.rust-lang.org/" --json
 
-# Extract compact short-ID interactive elements
-domdistill interactive ./login.html --json
+# Extract clean Markdown (full page, specific heading section, or CSS selector)
+domdistill read "https://example.com" --max-tokens 2000 --json
+domdistill read ./docs.html --section "Enterprise Pricing" --json
+
+# Extract a specific UI component or search for components
+domdistill component ./page.html --selector "[data-testid='tier-enterprise']" --json
+domdistill find ./page.html --query "Sign in" --role button --json
+
+# Extract compact short-ID interactive elements (full page or scoped to a form)
+domdistill interactive ./login.html --selector "#login-form" --json
 
 # Extract deduplicated links (optionally filtered)
 domdistill links "https://www.rust-lang.org/" --filter docs --json

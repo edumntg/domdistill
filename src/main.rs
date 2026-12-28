@@ -1,7 +1,11 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use domdistill::distill::{distill_markdown, extract_interactive, extract_links};
+use domdistill::distill::{
+    distill_markdown_scoped, extract_components, extract_interactive_scoped, extract_links,
+    extract_outline, find_components,
+};
 use domdistill::fetch::load_html;
+use std::io::{self, BufWriter, Write};
 
 #[derive(Parser)]
 #[command(
@@ -24,12 +28,44 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Extract clean readable Markdown with strict token budget
+    /// Extract clean readable Markdown with strict token budget (full page, CSS selector, or heading section)
     Read {
         /// URL, local HTML file path, or '-' for stdin
         target: String,
         #[arg(long, default_value_t = 2000)]
         max_tokens: usize,
+        /// Optional CSS selector to scope extraction to a specific component
+        #[arg(long)]
+        selector: Option<String>,
+        /// Optional heading query to extract only a specific section
+        #[arg(long)]
+        section: Option<String>,
+    },
+    /// Extract a specific component (or --all matching components) by CSS selector
+    Component {
+        target: String,
+        #[arg(long)]
+        selector: String,
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value_t = 1500)]
+        max_tokens: usize,
+    },
+    /// Search for specific components/elements by text, label, id, class, or attribute
+    Find {
+        target: String,
+        #[arg(long)]
+        query: String,
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long)]
+        role: Option<String>,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+    },
+    /// Extract compact heading and landmark outline of a page
+    Outline {
+        target: String,
     },
     /// Extract compact short-ID interactive element tree
     Interactive {
@@ -37,6 +73,9 @@ enum Commands {
         target: String,
         #[arg(long, default_value_t = 100)]
         max_elements: usize,
+        /// Optional CSS selector to scope interactive controls (e.g. a specific form or modal)
+        #[arg(long)]
+        selector: Option<String>,
     },
     /// Extract deduplicated resolved links
     Links {
@@ -57,30 +96,118 @@ fn main() {
 fn run() -> Result<()> {
     let cli = Cli::parse();
     let json = cli.json;
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
 
     match cli.command {
-        Commands::Read { target, max_tokens } => {
+        Commands::Read {
+            target,
+            max_tokens,
+            selector,
+            section,
+        } => {
             let doc = load_html(&target, cli.timeout)?;
-            let page = distill_markdown(&doc.source, doc.base_url.as_ref(), &doc.html, max_tokens);
+            let page = distill_markdown_scoped(
+                &doc.source,
+                doc.base_url.as_ref(),
+                &doc.html,
+                max_tokens,
+                selector.as_deref(),
+                section.as_deref(),
+            )?;
             if json {
-                println!("{}", serde_json::to_string(&page)?);
+                serde_json::to_writer(&mut out, &page)?;
+                writeln!(out)?;
             } else {
-                println!("{}", page.markdown);
+                writeln!(out, "{}", page.markdown)?;
+            }
+        }
+        Commands::Component {
+            target,
+            selector,
+            all,
+            max_tokens,
+        } => {
+            let doc = load_html(&target, cli.timeout)?;
+            let report = extract_components(
+                &doc.source,
+                doc.base_url.as_ref(),
+                &doc.html,
+                &selector,
+                all,
+                max_tokens,
+            )?;
+            if json {
+                serde_json::to_writer(&mut out, &report)?;
+                writeln!(out)?;
+            } else {
+                for c in &report.components {
+                    writeln!(out, "== [{}] {} ({}) ==", c.index, c.tag, c.selector)?;
+                    writeln!(out, "{}", c.markdown)?;
+                }
+            }
+        }
+        Commands::Find {
+            target,
+            query,
+            tag,
+            role,
+            limit,
+        } => {
+            let doc = load_html(&target, cli.timeout)?;
+            let report = find_components(
+                &doc.source,
+                doc.base_url.as_ref(),
+                &doc.html,
+                &query,
+                tag.as_deref(),
+                role.as_deref(),
+                limit,
+            );
+            if json {
+                serde_json::to_writer(&mut out, &report)?;
+                writeln!(out)?;
+            } else {
+                for m in &report.matches {
+                    writeln!(
+                        out,
+                        "[{}] <{}> {} | \"{}\" | {}",
+                        m.id, m.tag, m.selector, m.label, m.snippet
+                    )?;
+                }
+            }
+        }
+        Commands::Outline { target } => {
+            let doc = load_html(&target, cli.timeout)?;
+            let outline = extract_outline(&doc.source, &doc.html);
+            if json {
+                serde_json::to_writer(&mut out, &outline)?;
+                writeln!(out)?;
+            } else {
+                if !outline.title.is_empty() {
+                    writeln!(out, "title: {}", outline.title)?;
+                }
+                for item in &outline.items {
+                    writeln!(out, "[{}] {} ({})", item.kind, item.label, item.selector)?;
+                }
             }
         }
         Commands::Interactive {
             target,
             max_elements,
+            selector,
         } => {
             let doc = load_html(&target, cli.timeout)?;
-            let tree = extract_interactive(
+            let tree = extract_interactive_scoped(
                 &doc.source,
                 doc.base_url.as_ref(),
                 &doc.html,
                 max_elements,
-            );
+                selector.as_deref(),
+            )?;
             if json {
-                println!("{}", serde_json::to_string(&tree)?);
+                serde_json::to_writer(&mut out, &tree)?;
+                writeln!(out)?;
             } else {
                 for el in &tree.elements {
                     let kind = match &el.input_type {
@@ -97,7 +224,11 @@ fn run() -> Result<()> {
                         .as_deref()
                         .map(|n| format!(" name={}", n))
                         .unwrap_or_default();
-                    println!("[{}] {} \"{}\"{}{}", el.id, kind, el.label, name_part, href_part);
+                    writeln!(
+                        out,
+                        "[{}] {} \"{}\"{}{}",
+                        el.id, kind, el.label, name_part, href_part
+                    )?;
                 }
             }
         }
@@ -105,14 +236,16 @@ fn run() -> Result<()> {
             let doc = load_html(&target, cli.timeout)?;
             let links = extract_links(doc.base_url.as_ref(), &doc.html, filter.as_deref());
             if json {
-                println!("{}", serde_json::to_string(&links)?);
+                serde_json::to_writer(&mut out, &links)?;
+                writeln!(out)?;
             } else {
                 for l in &links {
-                    println!("{} -> {}", l.text, l.href);
+                    writeln!(out, "{} -> {}", l.text, l.href)?;
                 }
             }
         }
     }
 
+    out.flush()?;
     Ok(())
 }
