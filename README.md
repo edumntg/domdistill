@@ -45,24 +45,87 @@ Measured using [`bench/benchmark.sh`](./bench/benchmark.sh) on a realistic 43 KB
 
 Live HTTPS verification on `https://example.com/`: 577 bytes -> 174 bytes (**69.8% reduction**).
 
+## Installation
+
+Requires Rust (`rustc` / `cargo` 1.75+).
+
+```bash
+git clone https://github.com/edumntg/domdistill.git
+cd domdistill
+
+# Option A: install directly into Cargo's bin directory (~/.cargo/bin)
+cargo install --path .
+
+# Option B: build release binary and copy into PATH
+cargo build --release
+install -m 755 target/release/domdistill ~/.local/bin/domdistill
+
+# Verify installation
+domdistill --version
+```
+
 ## Usage
 
 ```bash
-cargo build --release
-
 # Extract clean Markdown from a live URL or local HTML file
 domdistill read "https://example.com" --max-tokens 2000 --json
 
 # Extract compact short-ID interactive elements
 domdistill interactive ./login.html --json
 
-# Extract deduplicated links
-domdistill links "https://example.com" --json
+# Extract deduplicated links (optionally filtered)
+domdistill links "https://www.rust-lang.org/" --filter docs --json
 ```
 
-## Testing
+## Testing & Verification
 
 ```bash
+# Run integration tests (Markdown distillation, boilerplate stripping, interactive tree)
 cargo test
+
+# Quick live smoke test against a public URL
+domdistill read "https://example.com" --json
+
+# Run reproducible benchmarks (local 43 KB SPA + live public websites)
 ./bench/benchmark.sh
+./bench/benchmark_real.sh
 ```
+
+## Integrating with AI Agents & Harnesses
+
+### 1. Skills-Compatible Agents (Antigravity, Claude Code, Codex CLI)
+
+Install [`SKILL.md`](./SKILL.md) into your agent's skills directory once `domdistill` is on `PATH`:
+
+```bash
+# Antigravity
+mkdir -p ~/.gemini/antigravity/skills/domdistill && cp SKILL.md ~/.gemini/antigravity/skills/domdistill/
+
+# Claude Code
+mkdir -p ~/.claude/skills/domdistill && cp SKILL.md ~/.claude/skills/domdistill/
+
+# Codex CLI
+mkdir -p ~/.codex/skills/domdistill && cp SKILL.md ~/.codex/skills/domdistill/
+```
+
+### 2. Instruction-File Harnesses (`AGENTS.md`, `CLAUDE.md`, Cursor, Windsurf, Cline)
+
+```markdown
+- Use `domdistill read <url> --max-tokens 2000 --json` instead of `curl` when reading web pages or docs.
+- Use `domdistill interactive <url> --json` to discover forms, inputs, and CSS selectors cheaply.
+```
+
+### 3. Custom Agent Harnesses (Web Reader Tool)
+
+```python
+import json, subprocess
+
+def read_webpage(url: str, max_tokens: int = 2000) -> dict:
+    res = subprocess.run(
+        ["domdistill", "read", url, "--max-tokens", str(max_tokens), "--json"],
+        capture_output=True, text=True, check=True,
+    )
+    return json.loads(res.stdout)
+```
+
+> If `"truncated": true`, your harness or agent can re-fetch with a higher `--max-tokens` value.
