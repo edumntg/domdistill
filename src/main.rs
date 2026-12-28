@@ -18,7 +18,19 @@ struct Cli {
     #[arg(long, global = true)]
     json: bool,
 
-    /// HTTP timeout in seconds
+    /// Execute JavaScript in a fresh Chromium context before extracting the DOM
+    #[arg(long, global = true)]
+    render: bool,
+
+    /// Wait for a visible CSS match, within the render timeout
+    #[arg(long, global = true)]
+    wait_for: Option<String>,
+
+    /// Additional delay after DOMContentLoaded or --wait-for (default 0)
+    #[arg(long, global = true)]
+    settle_ms: Option<u64>,
+
+    /// HTTP or render timeout in seconds
     #[arg(long, global = true, default_value_t = 15)]
     timeout: u64,
 
@@ -64,9 +76,7 @@ enum Commands {
         limit: usize,
     },
     /// Extract compact heading and landmark outline of a page
-    Outline {
-        target: String,
-    },
+    Outline { target: String },
     /// Extract compact short-ID interactive element tree
     Interactive {
         /// URL, local HTML file path, or '-' for stdin
@@ -95,9 +105,25 @@ fn main() {
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
+    if !cli.render && (cli.wait_for.is_some() || cli.settle_ms.is_some()) {
+        anyhow::bail!("--wait-for and --settle-ms require --render");
+    }
     let json = cli.json;
     let stdout = io::stdout();
     let mut out = BufWriter::new(stdout.lock());
+
+    let load = |target: &str| {
+        if cli.render {
+            domdistill::render::render(
+                target,
+                cli.timeout,
+                cli.wait_for.as_deref(),
+                cli.settle_ms.unwrap_or(0),
+            )
+        } else {
+            load_html(target, cli.timeout)
+        }
+    };
 
     match cli.command {
         Commands::Read {
@@ -106,7 +132,7 @@ fn run() -> Result<()> {
             selector,
             section,
         } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let page = distill_markdown_scoped(
                 &doc.source,
                 doc.base_url.as_ref(),
@@ -128,7 +154,7 @@ fn run() -> Result<()> {
             all,
             max_tokens,
         } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let report = extract_components(
                 &doc.source,
                 doc.base_url.as_ref(),
@@ -154,7 +180,7 @@ fn run() -> Result<()> {
             role,
             limit,
         } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let report = find_components(
                 &doc.source,
                 doc.base_url.as_ref(),
@@ -178,7 +204,7 @@ fn run() -> Result<()> {
             }
         }
         Commands::Outline { target } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let outline = extract_outline(&doc.source, &doc.html);
             if json {
                 serde_json::to_writer(&mut out, &outline)?;
@@ -197,7 +223,7 @@ fn run() -> Result<()> {
             max_elements,
             selector,
         } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let tree = extract_interactive_scoped(
                 &doc.source,
                 doc.base_url.as_ref(),
@@ -233,7 +259,7 @@ fn run() -> Result<()> {
             }
         }
         Commands::Links { target, filter } => {
-            let doc = load_html(&target, cli.timeout)?;
+            let doc = load(&target)?;
             let links = extract_links(doc.base_url.as_ref(), &doc.html, filter.as_deref());
             if json {
                 serde_json::to_writer(&mut out, &links)?;
