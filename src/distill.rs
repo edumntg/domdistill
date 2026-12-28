@@ -263,7 +263,7 @@ fn collapse_ws(s: &str) -> String {
 
 fn collect_text_collapsed(el: ElementRef) -> String {
     let mut out = String::new();
-    for piece in el.text() {
+    for piece in visible_text(el) {
         for w in piece.split_whitespace() {
             if !out.is_empty() {
                 out.push(' ');
@@ -303,57 +303,6 @@ pub fn distill_markdown(
     })
 }
 
-/// If the HTML document has a single `<main ...>...</main>` region, slice out `<title>` + `<main>`
-/// before running `html5ever` so we skip constructing DOM nodes for everything outside `<main>`.
-fn slice_single_main_if_present(stripped_html: &str) -> Option<String> {
-    let bytes = stripped_html.as_bytes();
-    let main_start = find_open_tag_icase(bytes, b"<main", 0)?;
-    // Ensure there isn't a second `<main` tag
-    if find_open_tag_icase(bytes, b"<main", main_start + 5).is_some() {
-        return None;
-    }
-    let close_end = find_closing_tag_icase(&bytes[main_start..], b"</main")?;
-    let main_slice = &stripped_html[main_start..main_start + close_end];
-
-    let title_slice = if let Some(t_start) = find_open_tag_icase(bytes, b"<title", 0) {
-        find_closing_tag_icase(&bytes[t_start..], b"</title")
-            .map(|t_end| &stripped_html[t_start..t_start + t_end])
-            .unwrap_or("")
-    } else {
-        ""
-    };
-
-    let mut mini = String::with_capacity(title_slice.len() + main_slice.len() + 32);
-    mini.push_str("<html><head>");
-    mini.push_str(title_slice);
-    mini.push_str("</head><body>");
-    mini.push_str(main_slice);
-    mini.push_str("</body></html>");
-    Some(mini)
-}
-
-#[inline]
-fn find_open_tag_icase(haystack: &[u8], tag_lower: &[u8], from: usize) -> Option<usize> {
-    // tag_lower starts with b'<', e.g. b"<main"
-    let tlen = tag_lower.len();
-    let mut pos = from;
-    while pos + tlen < haystack.len() {
-        let off = memchr::memchr(b'<', &haystack[pos..])?;
-        let idx = pos + off;
-        if idx + tlen < haystack.len()
-            && haystack[idx..idx + tlen].eq_ignore_ascii_case(tag_lower)
-            && matches!(
-                haystack[idx + tlen],
-                b'>' | b' ' | b'\t' | b'\n' | b'\r'
-            )
-        {
-            return Some(idx);
-        }
-        pos = idx + 1;
-    }
-    None
-}
-
 pub fn distill_markdown_scoped(
     source: &str,
     base_url: Option<&Url>,
@@ -363,12 +312,8 @@ pub fn distill_markdown_scoped(
     section_query: Option<&str>,
 ) -> Result<DistilledPage> {
     let stripped = prestrip_heavy_html_opts(html, css_selector.is_none());
-    let fast_main = if css_selector.is_none() {
-        slice_single_main_if_present(&stripped)
-    } else {
-        None
-    };
-    let doc = Html::parse_document(fast_main.as_deref().unwrap_or(&stripped));
+    // Keep ancestors of main, since any of them can hide the entire subtree.
+    let doc = Html::parse_document(&stripped);
     let title = extract_title(&doc);
 
     let mut out = String::with_capacity(2048);
@@ -377,7 +322,7 @@ pub fn distill_markdown_scoped(
         let sel = Selector::parse(sel_str)
             .map_err(|e| anyhow!("Invalid CSS selector '{}': {:?}", sel_str, e))?;
         let mut found = false;
-        for el in doc.select(&sel) {
+        for el in doc.select(&sel).filter(|el| !hidden(*el)) {
             found = true;
             render_element(el, base_url, &mut out, 0, true);
             out.push_str("\n\n");
@@ -404,7 +349,9 @@ pub fn distill_markdown_scoped(
             })
             .unwrap_or_else(|| doc.root_element());
 
-        render_element(root, base_url, &mut out, 0, false);
+        if !hidden(root) {
+            render_element(root, base_url, &mut out, 0, false);
+        }
     }
 
     let mut cleaned = normalize_blank_lines(&out);
@@ -413,7 +360,7 @@ pub fn distill_markdown_scoped(
         cleaned = slice_markdown_section(&cleaned, sec_q)?;
     }
 
-    let max_bytes = max_tokens.saturating_mul(4).max(64);
+    let max_bytes = max_tokens.saturating_mul(4);
     let mut truncated = false;
     let final_md = if cleaned.len() > max_bytes {
         truncated = true;
@@ -463,6 +410,13 @@ fn normalize_blank_lines(out: &str) -> String {
 }
 
 fn truncate_cleanly(cleaned: &str, max_bytes: usize) -> String {
+    let marker = "\n...[truncated]";
+    let marker = if marker.len() <= max_bytes {
+        marker
+    } else {
+        ""
+    };
+    let max_bytes = max_bytes - marker.len();
     let mut cut = max_bytes.min(cleaned.len());
     while cut > 0 && !cleaned.is_char_boundary(cut) {
         cut -= 1;
@@ -473,7 +427,7 @@ fn truncate_cleanly(cleaned: &str, max_bytes: usize) -> String {
         .filter(|&pos| pos > max_bytes / 2)
         .or_else(|| slice.rfind(' ').filter(|&pos| pos > max_bytes / 2))
         .unwrap_or(cut);
-    format!("{}\n...[truncated]", cleaned[..clean_cut].trim_end())
+    format!("{}{marker}", cleaned[..clean_cut].trim_end())
 }
 
 fn slice_markdown_section(md: &str, query: &str) -> Result<String> {
@@ -556,38 +510,51 @@ fn contains_ascii_icase(haystack: &str, needle_lower: &[u8]) -> bool {
 }
 
 #[inline]
-fn is_hidden_style(style: &str) -> bool {
-    // Match `display: none` or `visibility: hidden` without allocating a new String
-    contains_prop_val_icase(style.as_bytes(), b"display", b"none")
-        || contains_prop_val_icase(style.as_bytes(), b"visibility", b"hidden")
+fn hidden_here(el: ElementRef) -> bool {
+    let val = el.value();
+    if val.attr("hidden").is_some()
+        || val
+            .attr("aria-hidden")
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        || val.name() == "template"
+        || (val.name() == "input"
+            && val
+                .attr("type")
+                .is_some_and(|v| v.eq_ignore_ascii_case("hidden")))
+    {
+        return true;
+    }
+    val.attr("style").is_some_and(|style| {
+        style.split(';').any(|decl| {
+            let Some((key, value)) = decl.split_once(':') else {
+                return false;
+            };
+            let value = value.split('!').next().unwrap_or("").trim();
+            (key.trim().eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
+                || (key.trim().eq_ignore_ascii_case("visibility")
+                    && value.eq_ignore_ascii_case("hidden"))
+        })
+    })
 }
 
-fn contains_prop_val_icase(s: &[u8], prop_lo: &[u8], val_lo: &[u8]) -> bool {
-    if s.len() < prop_lo.len() + 1 + val_lo.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i + prop_lo.len() < s.len() {
-        if s[i..i + prop_lo.len()].eq_ignore_ascii_case(prop_lo) {
-            let mut j = i + prop_lo.len();
-            while j < s.len() && s[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            if j < s.len() && s[j] == b':' {
-                j += 1;
-                while j < s.len() && s[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-                if j + val_lo.len() <= s.len()
-                    && s[j..j + val_lo.len()].eq_ignore_ascii_case(val_lo)
-                {
-                    return true;
-                }
-            }
+fn hidden(el: ElementRef) -> bool {
+    hidden_here(el) || el.ancestors().filter_map(ElementRef::wrap).any(hidden_here)
+}
+
+fn visible_text(el: ElementRef<'_>) -> impl Iterator<Item = &str> {
+    el.descendants().filter_map(|node| {
+        let Node::Text(text) = node.value() else {
+            return None;
+        };
+        if node
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(hidden_here)
+        {
+            return None;
         }
-        i += 1;
-    }
-    false
+        Some(text.text.as_ref())
+    })
 }
 
 #[inline]
@@ -600,13 +567,8 @@ fn is_boilerplate_element(el: ElementRef, allow_root_boilerplate: bool) -> bool 
     if !allow_root_boilerplate && BOILERPLATE_TAGS.contains(&tag) {
         return true;
     }
-    if val.attr("aria-hidden") == Some("true") {
+    if hidden_here(el) {
         return true;
-    }
-    if let Some(style) = val.attr("style") {
-        if is_hidden_style(style) {
-            return true;
-        }
     }
     if !allow_root_boilerplate {
         if let Some(class) = val.attr("class") {
@@ -649,7 +611,7 @@ fn render_element(
             return;
         }
         "pre" => {
-            let code: String = el.text().collect();
+            let code: String = visible_text(el).collect();
             let trimmed = code.trim();
             if !trimmed.is_empty() {
                 out.push_str("\n```\n");
@@ -764,9 +726,9 @@ pub fn extract_components(
         .map_err(|e| anyhow!("Invalid CSS selector '{}': {:?}", selector_str, e))?;
 
     let mut components = Vec::new();
-    let max_bytes = max_tokens.saturating_mul(4).max(64);
+    let max_bytes = max_tokens.saturating_mul(4);
 
-    for (idx, el) in doc.select(&sel).enumerate() {
+    for (idx, el) in doc.select(&sel).filter(|el| !hidden(*el)).enumerate() {
         if !all && idx > 0 {
             break;
         }
@@ -838,7 +800,7 @@ pub fn find_components(
         if matches!(tag, "html" | "body" | "head" | "script" | "style" | "noscript" | "svg") {
             continue;
         }
-        if val.attr("aria-hidden") == Some("true") {
+        if hidden(el) {
             continue;
         }
         if let Some(tf) = tag_filter {
@@ -930,7 +892,7 @@ pub fn extract_outline(source: &str, html: &str) -> PageOutline {
 
     let mut items = Vec::new();
     for el in doc.select(sel) {
-        if el.value().attr("aria-hidden") == Some("true") {
+        if hidden(el) {
             continue;
         }
         let tag = el.value().name().to_string();
@@ -1075,14 +1037,13 @@ fn push_interactive_el(
     let val = el.value();
     let tag = val.name();
     let input_type = val.attr("type");
-    if tag == "input"
-        && input_type
-            .map(|t| t.eq_ignore_ascii_case("hidden"))
-            .unwrap_or(false)
+    if hidden(el)
+        || el
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .chain(std::iter::once(el))
+            .any(|e| e.value().attr("inert").is_some())
     {
-        return;
-    }
-    if val.attr("aria-hidden") == Some("true") {
         return;
     }
 
@@ -1115,41 +1076,40 @@ fn push_interactive_el(
         label,
         name: val.attr("name").map(|s| s.to_string()),
         input_type: input_type.map(|s| s.to_string()),
-        value: val.attr("value").map(|s| s.to_string()),
+        value: val
+            .attr("value")
+            .filter(|_| !input_type.is_some_and(|t| t.eq_ignore_ascii_case("password")))
+            .map(str::to_owned),
         href,
         selector,
     });
 }
 
+// Use compact, CSS-safe IDs where available. Structural fallback avoids
+// accidentally selecting a sibling with the same class, name or input type.
 fn build_unique_selector(el: ElementRef) -> String {
-    let val = el.value();
-    let tag = val.name();
-    if let Some(id) = val.attr("id") {
-        if !id.is_empty() {
-            return format!("#{}", id);
-        }
-    }
-    if let Some(testid) = val.attr("data-testid") {
-        if !testid.is_empty() {
-            return format!("{}[data-testid=\"{}\"]", tag, testid);
-        }
-    }
-    if let Some(name) = val.attr("name") {
-        if !name.is_empty() {
-            return format!("{}[name=\"{}\"]", tag, name);
-        }
-    }
-    if let Some(class) = val.attr("class") {
-        if let Some(first_cls) = class.split_whitespace().next() {
-            if !first_cls.is_empty() && !first_cls.contains(':') {
-                return format!("{}.{}", tag, first_cls);
+    let mut path = Vec::new();
+    for node in std::iter::once(el).chain(el.ancestors().filter_map(ElementRef::wrap)) {
+        let tag = node.value().name();
+        if let Some(id) = node.value().attr("id") {
+            if id.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                path.push(format!("#{id}"));
+                break;
             }
         }
+        let index = 1 + node
+            .prev_siblings()
+            .filter_map(ElementRef::wrap)
+            .filter(|s| s.value().name() == tag)
+            .count();
+        path.push(format!("{tag}:nth-of-type({index})"));
     }
-    if let Some(t) = val.attr("type") {
-        return format!("{}[type=\"{}\"]", tag, t);
-    }
-    tag.to_string()
+    path.reverse();
+    path.join(" > ")
 }
 
 pub fn extract_links(base_url: Option<&Url>, html: &str, filter: Option<&str>) -> Vec<LinkItem> {
@@ -1164,7 +1124,7 @@ pub fn extract_links(base_url: Option<&Url>, html: &str, filter: Option<&str>) -
         let Some(el) = ElementRef::wrap(node) else {
             continue;
         };
-        if el.value().name() != "a" {
+        if el.value().name() != "a" || hidden(el) {
             continue;
         }
         let Some(href) = el.value().attr("href") else {
