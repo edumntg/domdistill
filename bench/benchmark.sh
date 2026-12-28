@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BIN="${1:-./target/release/domdistill}"
+BIN="${1:-${CARGO_TARGET_DIR:-./target}/release/domdistill}"
 if [ ! -x "$BIN" ]; then
   cargo build --release --quiet
 fi
 
-TMP_HTML=$(mktemp /tmp/domdistill-bench-XXXXXX.html)
+TMP_HTML=$(mktemp)
 trap 'rm -f "$TMP_HTML"' EXIT
 
 # Generate a realistic 40KB SPA/docs HTML page with scripts, styles, SVGs, nav, footer, and content
@@ -38,17 +38,7 @@ with open(out, "w") as f:
 PY
 
 measure() {
-  local label="$1"
-  shift
-  local start end elapsed_ms bytes tokens
-  start=$(date +%s%3N)
-  local out
-  out=$("$@" 2>&1 || true)
-  end=$(date +%s%3N)
-  elapsed_ms=$((end - start))
-  bytes=${#out}
-  tokens=$(( (bytes + 3) / 4 ))
-  printf "%-36s | %6d ms | %7d bytes | ~%6d tokens\n" "$label" "$elapsed_ms" "$bytes" "$tokens"
+  python3 "$(dirname "$0")/measure.py" "$@"
 }
 
 echo "=== domdistill Before/After Benchmark ==="

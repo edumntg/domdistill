@@ -7,6 +7,8 @@ description: Token-first HTML/web distiller, component extractor, and component 
 
 Extract clean Markdown, page outlines, specific UI components, or interactive element trees from URLs, local HTML files, or stdin (`-`).
 
+Static HTML cannot account for external CSS or JavaScript. Verify controls in the live browser before acting.
+
 ## Commands
 
 1. **Map page structure first (headings + forms/tables/landmarks)**:

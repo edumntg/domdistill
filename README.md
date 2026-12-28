@@ -17,48 +17,29 @@ Current web reading and browser automation for AI agents suffers from severe ine
 
 `domdistill` parses HTML natively with `html5ever`/`scraper` and emits only high-signal content or a compact short-ID interaction tree:
 
-- **Page Structural Map (`outline`):** Map headings (`h1`..`h6`) and semantic landmarks (`main`, `form`, `table`, `nav`) with CSS selectors in ~50 tokens before reading details.
-- **Clean Markdown Extraction (`read`):** Extract full pages, a specific heading section (`--section "Getting Started"`), or a CSS selector (`--selector "article"`) with strict `--max-tokens` budgets and clean line-boundary truncation.
+- **Page Structural Map (`outline`):** Map headings (`h1`..`h6`) and semantic landmarks (`main`, `form`, `table`, `nav`) with CSS selectors before reading details.
+- **Clean Markdown Extraction (`read`):** Extract full pages, a specific heading section (`--section "Getting Started"`), or a CSS selector (`--selector "article"`) with estimated `--max-tokens` budgets and UTF-8 safe truncation.
 - **Specific Component Extraction & Search (`component`, `find`):** Pull one or `--all` UI components by CSS selector (`#pricing-card`, `[data-testid="hero"]`), or search components by visible text, placeholder, `aria-label`, `id`, `--tag`, or `--role`.
 - **Compact Interactive Tree (`interactive`):** Emits visible interactive controls (`input`, `button`, `a`, `textarea`, `select`, ARIA roles) with short IDs (`[1]`, `[2]`), optionally scoped to a specific form/modal (`--selector "#login-form"`).
 - **Deduplicated Links (`links`):** Resolves relative URLs and filters out `javascript:` anchors.
 
-## v0.2 Speed Optimizations (v0.1 → v0.2)
+## Current behavior
 
-`v0.2` adds a single-pass SIMD (`memchr`) byte pre-filter that strips `<script>`, `<style>`, `<svg>`, `<noscript>`, `<!--...-->`, `<nav>`, `<footer>`, and `<aside>` blocks and isolates `<main>` *before* `html5ever` constructs DOM nodes, bypasses CSS selector matching on full-tree scans, pools TLS HTTP agents, and enables full LTO:
+Extraction checks the element and its ancestors for `hidden`, `aria-hidden` and inline visibility rules before applying result limits. Interactive results omit password values and use structural selectors when a simple ID is unavailable.
 
-| Workload | `v0.1` Latency | `v0.2` Latency | Speedup |
-| --- | --- | --- | --- |
-| `domdistill read` (700 KB Next.js/SPA docs HTML) | 10.43 ms | **4.36 ms** | **2.39x faster** |
-| `domdistill interactive` (700 KB SPA HTML) | 7.31 ms | **4.89 ms** | **1.49x faster** (>2.2x in-process) |
+The input is a static HTML snapshot. External stylesheets, JavaScript and later DOM mutations can change visibility. Confirm the target in the live browser before acting. Short IDs apply only to one extraction.
 
-## Benchmarks (Before vs. After)
+**Verification** · 8 tests passed on macOS and Linux. [Regression cases](tests/reliability.rs) · [CI runs](https://github.com/edumntg/domdistill/actions/workflows/test.yml)
 
-### 1. Real-World Public Websites Benchmark
+## Measuring output
 
-Measured live using [`bench/benchmark_real.sh`](./bench/benchmark_real.sh) against public websites (raw `curl -sL` HTML vs `domdistill`):
+The fixture contained 43,411 HTML bytes. Markdown produced 300 bytes and the control tree produced 1,047. Raw HTML, Markdown and a control tree answer different questions. Network timings also vary with the site.
 
-| Website | Before (`curl` raw HTML) | After (`domdistill read`) | After (`domdistill interactive`) | Token Savings (`read` / `interactive`) |
-| --- | --- | --- | --- | --- |
-| `https://www.rust-lang.org/` | 163 ms, ~4,613 tokens | ~859 tokens | 171 ms, ~639 tokens | **81.4% / 86.1% fewer tokens** |
-| `https://docs.rs/tokio/latest/tokio/` | 224 ms, ~10,995 tokens | **88 ms**, ~1,493 tokens | **87 ms**, ~552 tokens | **86.4% / 95.0% fewer tokens** |
-| `https://news.ycombinator.com/` | 695 ms, ~8,233 tokens | **502 ms**, ~988 tokens | **568 ms**, ~735 tokens | **88.0% / 91.1% fewer tokens** |
-
-### 2. Local 43 KB SPA/Docs Page Benchmark
-
-Measured using [`bench/benchmark.sh`](./bench/benchmark.sh) on a realistic 43 KB SPA/docs HTML page (with embedded JS chunks, CSS rules, navbar, cookie banner, and footer):
-
-| Mode | Latency | Output Size | Est. Tokens (~4B/tok) | Savings |
-| --- | --- | --- | --- | --- |
-| Before: raw HTML (`cat`/`curl`) | 9 ms | 43,411 bytes | ~10,853 tokens | baseline |
-| After: `domdistill read` | **6 ms** | **299 bytes** | **~75 tokens** | **99.3% fewer tokens (144.7x)** |
-| After: `domdistill interactive` | **7 ms** | **1,046 bytes** | **~262 tokens** | **97.6% fewer tokens (41.4x)** |
-
-Live HTTPS verification on `https://example.com/`: 577 bytes -> 174 bytes (**69.8% reduction**).
+These are sample output sizes from a macOS release build. The scripts use Python 3 to measure elapsed time and bytes, check exit codes and estimate tokens at four bytes each. Measure full tasks separately to evaluate cost or success rates. [Earlier measurements](https://github.com/edumntg/domdistill/blob/d84653866f41e8f96d5382cb1a908727b94b19ab/README.md#benchmarks-before-vs-after)
 
 ## Installation
 
-Requires Rust (`rustc` / `cargo` 1.75+).
+Requires a current stable Rust toolchain.
 
 ```bash
 git clone https://github.com/edumntg/domdistill.git
@@ -91,6 +72,9 @@ domdistill find ./page.html --query "Sign in" --role button --json
 
 # Extract compact short-ID interactive elements (full page or scoped to a form)
 domdistill interactive ./login.html --selector "#login-form" --json
+
+# Read from stdin. Only Pay should be listed.
+printf '%s' '<form><div hidden><button>Delete</button></div><button>Pay</button></form>' | domdistill interactive - --json
 
 # Extract deduplicated links (optionally filtered)
 domdistill links "https://www.rust-lang.org/" --filter docs --json
