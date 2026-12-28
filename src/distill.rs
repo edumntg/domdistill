@@ -265,16 +265,83 @@ fn collapse_ws(s: &str) -> String {
     out
 }
 
+// Inline DOM boundaries (including <wbr>) are not word boundaries.
+// Keep whitespace that actually exists and separate layout boxes explicitly.
+fn separate(out: &mut String) {
+    if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+        out.push(' ');
+    }
+}
+
+fn append_text(out: &mut String, text: &str) {
+    if text.starts_with(char::is_whitespace) {
+        separate(out);
+    }
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    if text.ends_with(char::is_whitespace) {
+        separate(out);
+    }
+}
+
+fn boundary(el: ElementRef) -> bool {
+    match el.value().attr("data-domdistill-layout") {
+        Some("block") => true,
+        Some("inline") => false,
+        _ => matches!(
+            el.value().name(),
+            "div"
+                | "section"
+                | "article"
+                | "header"
+                | "footer"
+                | "main"
+                | "p"
+                | "li"
+                | "ul"
+                | "ol"
+                | "dl"
+                | "dd"
+                | "dt"
+                | "tr"
+                | "td"
+                | "th"
+                | "br"
+                | "button"
+                | "fieldset"
+                | "form"
+                | "address"
+        ),
+    }
+}
+
 fn collect_text_collapsed(el: ElementRef) -> String {
-    let mut out = String::new();
-    for piece in visible_text(el) {
-        for w in piece.split_whitespace() {
-            if !out.is_empty() {
-                out.push(' ');
+    fn append(el: ElementRef, out: &mut String) {
+        for child in el.children() {
+            if let Node::Text(t) = child.value() {
+                append_text(out, t);
+            } else if let Some(inner) = ElementRef::wrap(child) {
+                if hidden_here(inner) || SKIP_TAGS.contains(&inner.value().name()) {
+                    continue;
+                }
+                let split = boundary(inner);
+                if split {
+                    separate(out);
+                }
+                append(inner, out);
+                if split {
+                    separate(out);
+                }
             }
-            out.push_str(w);
         }
     }
+    let mut out = String::new();
+    append(el, &mut out);
+    out.truncate(out.trim_end().len());
     out
 }
 
@@ -692,23 +759,20 @@ fn render_element(
 fn render_children(el: ElementRef, base_url: Option<&Url>, out: &mut String, depth: usize) {
     for child in el.children() {
         match child.value() {
-            Node::Text(t) => {
-                let mut wrote_word = false;
-                for w in t.split_whitespace() {
-                    if !wrote_word {
-                        if !out.is_empty() && !out.ends_with([' ', '\n', '(', '[', '`', '>']) {
-                            out.push(' ');
-                        }
-                        wrote_word = true;
-                    } else {
-                        out.push(' ');
-                    }
-                    out.push_str(w);
-                }
-            }
+            Node::Text(t) => append_text(out, t),
             Node::Element(_) => {
                 if let Some(child_el) = ElementRef::wrap(child) {
+                    if is_boilerplate_element(child_el, false) {
+                        continue;
+                    }
+                    let split = boundary(child_el);
+                    if split {
+                        separate(out);
+                    }
                     render_element(child_el, base_url, out, depth, false);
+                    if split {
+                        separate(out);
+                    }
                 }
             }
             _ => {}

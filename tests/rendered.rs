@@ -143,3 +143,42 @@ fn browser_navigation_updates_source_and_late_content() {
     assert_eq!(json["source"], format!("{origin}/items/42"));
     assert!(json["markdown"].as_str().unwrap().contains("Loaded order"));
 }
+
+#[test]
+fn technical_identifiers_survive_inline_boundaries_in_text_and_controls() {
+    let html = "<main><h1>HTTP<wbr>Server</h1><p>See <code>pkg.<span>api</span>::<wbr>run</code>, now.</p><button><span>GET</span><div><a>/api<wbr>/v1<wbr>/namespaces</a></div><span>list</span></button><p>hello <em>world</em>!</p><p>x<span hidden>wrong</span>y</p></main>";
+    let m = cli()
+        .args(["read", "-"])
+        .write_stdin(html)
+        .assert()
+        .success();
+    let text = String::from_utf8_lossy(&m.get_output().stdout);
+    for s in [
+        "HTTPServer",
+        "See `pkg.api::run`, now.",
+        "GET /api/v1/namespaces list",
+        "hello world!",
+        "xy",
+    ] {
+        assert!(text.contains(s), "{text}");
+    }
+    cli()
+        .args(["interactive", "-", "--json"])
+        .write_stdin(html)
+        .assert()
+        .success()
+        .stdout(contains("GET /api/v1/namespaces list"));
+}
+
+#[test]
+#[ignore = "requires Playwright and Chromium"]
+fn flex_layout_preserves_paths_even_when_markup_uses_adjacent_spans() {
+    let html = r#"<style>button{display:flex}</style>
+    <button><span>PATCH</span><span>/groups<wbr>/<b>{id}</b><wbr>/items</span><span>editGroup</span></button>"#;
+    cli()
+        .args(["read", "-", "--render", "--wait-for", "button"])
+        .write_stdin(html)
+        .assert()
+        .success()
+        .stdout(contains("PATCH /groups/{id}/items editGroup"));
+}
