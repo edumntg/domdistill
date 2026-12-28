@@ -27,6 +27,13 @@ SNAPSHOT = r"""() => {
             style.opacity === '0' || (el.matches('dialog') && !el.open)) {
             dst.setAttribute('hidden', '');
         }
+        // Flex and grid children can be blockified even when the original
+        // markup uses adjacent spans without literal whitespace.
+        if (['block', 'flex', 'grid', 'list-item', 'table-cell'].includes(style.display)) {
+            dst.setAttribute('data-domdistill-layout', 'block');
+        } else if (style.display === 'inline' && el.matches('div,section,p,button')) {
+            dst.setAttribute('data-domdistill-layout', 'inline');
+        }
         // cloneNode / outerHTML omit live form properties changed by scripts.
         if (el.matches('input[type=password],input[type=hidden],input[type=file]')) {
             dst.removeAttribute('value');

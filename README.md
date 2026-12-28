@@ -29,11 +29,18 @@ Extraction checks the element and its ancestors for `hidden`, `aria-hidden` and 
 
 Static HTML is the default. For JavaScript apps, use [Chromium rendering](#dynamic-pages) to capture the main document after a control appears. Short IDs apply only to one snapshot. Recheck the live browser before acting.
 
+Inline tags and optional breaks (`<wbr>`) preserve adjacent text in paths, code and labels. In rendered mode, computed block, flex and grid boundaries separate neighboring controls. This preserves paths such as `/api/v1/namespaces` in Swagger UI. Pixel-level placement can still differ from the browser.
+
+```bash
+echo '<main><span>GET</span><div>/api<wbr>/v1<wbr>/namespaces</div></main>' | domdistill read -
+# GET /api/v1/namespaces
+```
+
 **Verification** · [Static regressions](tests/reliability.rs) · [Browser fixtures](tests/rendered.rs) · [CI runs](https://github.com/edumntg/domdistill/actions/workflows/test.yml)
 
 ## Measuring output
 
-The fixture contained 43,411 HTML bytes. Markdown produced 300 bytes and the control tree produced 1,047. Raw HTML, Markdown and a control tree answer different questions. Network timings also vary with the site.
+The fixture contained 43,411 HTML bytes. Markdown produced 301 bytes and the control tree produced 1,047. Raw HTML, Markdown and a control tree answer different questions. Network timings also vary with the site.
 
 These are sample output sizes from a macOS release build. The scripts use Python 3 to measure elapsed time and bytes, check exit codes and estimate tokens at four bytes each. Measure full tasks separately to evaluate cost or success rates. [Earlier measurements](https://github.com/edumntg/domdistill/blob/d84653866f41e8f96d5382cb1a908727b94b19ab/README.md#benchmarks-before-vs-after)
 
