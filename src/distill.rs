@@ -33,6 +33,10 @@ pub struct InteractiveElement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub href: Option<String>,
     pub selector: String,
 }
@@ -1080,6 +1084,12 @@ fn push_interactive_el(
             .attr("value")
             .filter(|_| !input_type.is_some_and(|t| t.eq_ignore_ascii_case("password")))
             .map(str::to_owned),
+        checked: input_type
+            .filter(|t| t.eq_ignore_ascii_case("checkbox") || t.eq_ignore_ascii_case("radio"))
+            .map(|_| val.attr("checked").is_some()),
+        disabled: (val.attr("disabled").is_some()
+            || val.attr("aria-disabled").is_some_and(|v| v.eq_ignore_ascii_case("true")))
+        .then_some(true),
         href,
         selector,
     });

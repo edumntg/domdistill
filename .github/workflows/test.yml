@@ -21,3 +21,11 @@ jobs:
           persist-credentials: false
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
+      - name: Exercise JavaScript rendering against local fixtures
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/render"
+          export DOMDISTILL_PYTHON="$RUNNER_TEMP/render/bin/python"
+          "$DOMDISTILL_PYTHON" -m pip install 'playwright>=1.49,<2'
+          export DOMDISTILL_CHROME="$(command -v google-chrome)"
+          cargo test --test rendered -- --ignored

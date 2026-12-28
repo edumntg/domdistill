@@ -27,9 +27,9 @@ Current web reading and browser automation for AI agents suffers from severe ine
 
 Extraction checks the element and its ancestors for `hidden`, `aria-hidden` and inline visibility rules before applying result limits. Interactive results omit password values and use structural selectors when a simple ID is unavailable.
 
-The input is a static HTML snapshot. External stylesheets, JavaScript and later DOM mutations can change visibility. Confirm the target in the live browser before acting. Short IDs apply only to one extraction.
+Static HTML is the default. For JavaScript apps, use [Chromium rendering](#dynamic-pages) to capture the main document after a control appears. Short IDs apply only to one snapshot. Recheck the live browser before acting.
 
-**Verification** · 8 tests passed on macOS and Linux. [Regression cases](tests/reliability.rs) · [CI runs](https://github.com/edumntg/domdistill/actions/workflows/test.yml)
+**Verification** · [Static regressions](tests/reliability.rs) · [Browser fixtures](tests/rendered.rs) · [CI runs](https://github.com/edumntg/domdistill/actions/workflows/test.yml)
 
 ## Measuring output
 
@@ -80,11 +80,31 @@ printf '%s' '<form><div hidden><button>Delete</button></div><button>Pay</button>
 domdistill links "https://www.rust-lang.org/" --filter docs --json
 ```
 
+### Dynamic pages
+
+All commands accept `--render` for URLs, files and stdin. Install Playwright once in a Python environment. The static commands need only the Rust binary.
+
+```bash
+python3 -m venv .venv
+export DOMDISTILL_PYTHON="$PWD/.venv/bin/python"
+"$DOMDISTILL_PYTHON" -m pip install 'playwright>=1.49,<2'
+"$DOMDISTILL_PYTHON" -m playwright install chromium
+
+domdistill interactive ./checkout.html --render --wait-for '#pay' --timeout 20 --json
+echo '<main></main><script>document.querySelector("main").innerHTML="<p>Ready</p>"</script>' | domdistill read - --render --wait-for 'main p'
+```
+
+Rendering starts a fresh browser context and executes page scripts, including network requests. Use trusted inputs. Set `DOMDISTILL_CHROME` to an existing Chrome executable to skip the browser download. Without `DOMDISTILL_PYTHON`, the command uses `python3`.
+
+The snapshot follows DOMContentLoaded, an optional visible CSS match and an optional `--settle-ms` delay. The render budget defaults to 15 seconds. Errors and timeouts fail the command. Computed styles, associated labels and the final document base are captured. The interactive tree reflects live values, checked controls and disabled states. Password, hidden and file inputs have their values stripped during rendering. Treat other form contents as sensitive. The snapshot excludes frame contents and shadow roots. It does not reuse a signed-in browser, scroll or wait for future updates.
+
 ## Testing & Verification
 
 ```bash
 # Run integration tests (Markdown distillation, boilerplate stripping, interactive tree)
 cargo test
+# After the optional browser setup above
+cargo test --test rendered -- --ignored
 
 # Quick live smoke test against a public URL
 domdistill read "https://example.com" --json
