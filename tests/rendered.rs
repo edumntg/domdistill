@@ -19,6 +19,12 @@ setTimeout(() => {
     '<label for="email">Email</label><input id="email">' +
     '<input type="password" value="secret">' +
     '<button id="pay">Pay now</button><a href="receipt">Receipt</a>';
+  document.querySelector('#email').value = "agent@example.test";
+  document.querySelector('#pay').disabled = true;
+  const consent = document.createElement("input");
+  consent.type = "checkbox";
+  consent.checked = true;
+  document.querySelector("main").append(consent);
 }, 120);
 </script></body></html>
 "#;
@@ -60,7 +66,10 @@ fn rendered(args: &[&str]) -> Value {
 #[ignore = "requires Playwright and Chromium"]
 fn delayed_hydration_computed_styles_and_base_urls() {
     let tree = rendered(&["interactive", "-"]);
-    assert_eq!(tree["element_count"], 4);
+    assert_eq!(tree["element_count"], 5);
+    assert_eq!(tree["elements"][0]["value"], "agent@example.test");
+    assert_eq!(tree["elements"][2]["disabled"], true);
+    assert_eq!(tree["elements"][4]["checked"], true);
     assert_eq!(tree["elements"][0]["label"], "Email");
     assert_eq!(tree["elements"][2]["label"], "Pay now");
     assert!(!tree.to_string().contains("secret"));

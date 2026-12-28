@@ -96,7 +96,7 @@ echo '<main></main><script>document.querySelector("main").innerHTML="<p>Ready</p
 
 Rendering starts a fresh browser context and executes page scripts, including network requests. Use trusted inputs. Set `DOMDISTILL_CHROME` to an existing Chrome executable to skip the browser download. Without `DOMDISTILL_PYTHON`, the command uses `python3`.
 
-The snapshot follows DOMContentLoaded, an optional visible CSS match and an optional `--settle-ms` delay. The render budget defaults to 15 seconds. Errors and timeouts fail the command. Computed styles, associated labels and the final document base are captured. The snapshot excludes frame contents and shadow roots. It does not reuse a signed-in browser, scroll or wait for future updates.
+The snapshot follows DOMContentLoaded, an optional visible CSS match and an optional `--settle-ms` delay. The render budget defaults to 15 seconds. Errors and timeouts fail the command. Computed styles, associated labels and the final document base are captured. The interactive tree reflects live values, checked controls and disabled states. Password, hidden and file inputs have their values stripped during rendering. Treat other form contents as sensitive. The snapshot excludes frame contents and shadow roots. It does not reuse a signed-in browser, scroll or wait for future updates.
 
 ## Testing & Verification
 

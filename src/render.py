@@ -27,9 +27,18 @@ SNAPSHOT = r"""() => {
             style.opacity === '0' || (el.matches('dialog') && !el.open)) {
             dst.setAttribute('hidden', '');
         }
-        if (el.matches('input[type=password],input[type=hidden]')) {
+        // cloneNode / outerHTML omit live form properties changed by scripts.
+        if (el.matches('input[type=password],input[type=hidden],input[type=file]')) {
             dst.removeAttribute('value');
+        } else if (el.matches('input,textarea,select')) {
+            if (el.value || el.hasAttribute('value')) dst.setAttribute('value', el.value);
+            if (el.matches('textarea')) dst.textContent = el.value;
         }
+        if (el.matches('input[type=checkbox],input[type=radio]')) {
+            dst.toggleAttribute('checked', el.checked);
+        }
+        if (el.matches(':disabled')) dst.setAttribute('disabled', '');
+        if (el.matches('option')) dst.toggleAttribute('selected', el.selected);
         if (el.matches('input,button,textarea,select') && !el.hasAttribute('aria-label')) {
             const label = Array.from(el.labels || [], l => l.innerText.trim()).join(' ').trim();
             if (label) dst.setAttribute('aria-label', label);
