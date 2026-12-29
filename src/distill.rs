@@ -402,11 +402,6 @@ pub fn distill_markdown_scoped(
             anyhow::bail!("No element matched selector '{}'", sel_str);
         }
     } else {
-        if !title.is_empty() && section_query.is_none() {
-            out.push_str("# ");
-            out.push_str(&title);
-            out.push_str("\n\n");
-        }
         let root = doc
             .select(SEL_MAIN.get_or_init(|| Selector::parse("main").unwrap()))
             .next()
@@ -427,6 +422,12 @@ pub fn distill_markdown_scoped(
 
     let mut cleaned = normalize_blank_lines(&out);
 
+    if !title.is_empty() && css_selector.is_none() && section_query.is_none() {
+        let heading=format!("# {title}");
+        if cleaned.lines().next()!=Some(heading.as_str()) {
+            cleaned=if cleaned.is_empty(){heading}else{format!("{heading}\n\n{cleaned}")};
+        }
+    }
     if let Some(sec_q) = section_query {
         cleaned = slice_markdown_section(&cleaned, sec_q)?;
     }
@@ -481,6 +482,7 @@ fn normalize_blank_lines(out: &str) -> String {
 }
 
 fn truncate_cleanly(cleaned: &str, max_bytes: usize) -> String {
+    if let Some(excerpt)=crate::budget::diagnostic_excerpt(cleaned,max_bytes){return excerpt}
     let marker = "\n...[truncated]";
     let marker = if marker.len() <= max_bytes {
         marker

@@ -6,6 +6,17 @@
 
 ---
 
+## Reading bug reports
+
+```bash
+domdistill read issue.html --max-tokens 600 --json
+domdistill read issue.html --selector 'main pre' --max-tokens 12000
+```
+
+A matching first H1 replaces the synthetic title. For oversized reports, the default reader keeps the opening and a marked excerpt around a late exception, traceback or failure when the budget permits. Ordinary prose keeps its leading excerpt. Budgets estimate four bytes per token. Check `truncated` before assuming the entire report was read. Increase the budget or narrow the selector for the full trace.
+
+[Regression tests](tests/budget.rs) · [CI](https://github.com/edumntg/domdistill/actions/workflows/test.yml)
+
 ## Why This Exists
 
 Current web reading and browser automation for AI agents suffers from severe inefficiencies:
