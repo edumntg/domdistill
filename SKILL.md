@@ -7,7 +7,7 @@ description: Token-first HTML/web distiller, component extractor, and component 
 
 Extract clean Markdown, page outlines, specific UI components, or interactive element trees from URLs, local HTML files, or stdin (`-`).
 
-Start with static extraction. For trusted dynamic pages, use e.g. `domdistill interactive URL --render --wait-for '#pay' --timeout 20 --json`. This executes scripts in fresh Chromium via Python Playwright. Choose a visible CSS match indicating readiness. Rendering failures return an error. Verify controls in the live browser before acting.
+Start with static extraction. For trusted dynamic pages, use e.g. `domdistill interactive URL --render --wait-for '#pay' --timeout 20 --json`. This executes scripts in fresh Chromium via Python Playwright. Choose a visible CSS match indicating readiness. For placeholders add `--wait-for-text "Expected heading" --stable-ms 200` and scope the wait to a specific region. Rendering failures return an error. Verify controls in the live browser before acting.
 
 ## Commands
 

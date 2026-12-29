@@ -55,6 +55,31 @@ SNAPSHOT = r"""() => {
 }"""
 
 
+# Poll only the selected text. A spinner elsewhere must not keep this wait alive.
+# Retain the identity and last change time of each matching element separately.
+WAIT_CONTENT = r"""async ({selector, text, stableMs}) => {
+    const normalize = s => s.replace(/\s+/g, ' ').trim();
+    const needle = normalize(text || '');
+    let previous = new Map();
+    while (true) {
+        const next = new Map();
+        for (const el of document.querySelectorAll(selector || 'body')) {
+            if (!el.checkVisibility({opacityProperty:true, visibilityProperty:true}) ||
+                el.closest('[hidden], [aria-hidden="true" i], [aria-busy="true" i]')) continue;
+            const current = normalize(el.innerText || '');
+            if (!current || !current.includes(needle)) continue;
+            const last = previous.get(el);
+            const now = performance.now();
+            const since = last?.current === current ? last.since : now;
+            if (now - since >= stableMs) return;
+            next.set(el, {current, since});
+        }
+        previous = next;
+        await new Promise(resolve => setTimeout(resolve, 40));
+    }
+}"""
+
+
 async def snapshot(options):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
@@ -71,7 +96,11 @@ async def snapshot(options):
             else:
                 await page.set_content(options["html"], wait_until="domcontentloaded")
             selector = options["selector"]
-            if selector:
+            if options["text"] or options["stable_ms"]:
+                await page.evaluate(WAIT_CONTENT, {
+                    "selector": selector, "text": options["text"], "stableMs": options["stable_ms"],
+                })
+            elif selector:
                 # CSS only. Keep selector data out of the JavaScript source.
                 await page.wait_for_function(
                     """selector => Array.from(document.querySelectorAll(selector)).some(el =>
@@ -92,6 +121,8 @@ async def main():
         result = await asyncio.wait_for(snapshot(options), timeout=options["timeout"])
     except (asyncio.TimeoutError, BrowserTimeout):
         target = options["selector"] or "page"
+        if options["text"] or options["stable_ms"]:
+            target += " (rendered text)"
         sys.exit(f"Render timeout after {options['timeout']}s waiting for {target!r}")
     except Exception as error:
         sys.exit(f"Render failed: {error}")

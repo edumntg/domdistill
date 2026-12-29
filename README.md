@@ -114,7 +114,13 @@ echo '<main></main><script>document.querySelector("main").innerHTML="<p>Ready</p
 
 Rendering starts a fresh browser context and executes page scripts, including network requests. Use trusted inputs. Set `DOMDISTILL_CHROME` to an existing Chrome executable to skip the browser download. Without `DOMDISTILL_PYTHON`, the command uses `python3`.
 
-The snapshot follows DOMContentLoaded, an optional visible CSS match and an optional `--settle-ms` delay. The render budget defaults to 15 seconds. Errors and timeouts fail the command. Computed styles, associated labels and the final document base are captured. The interactive tree reflects live values, checked controls and disabled states. Password, hidden and file inputs have their values stripped during rendering. Treat other form contents as sensitive. The snapshot excludes frame contents and shadow roots. It does not reuse a signed-in browser, scroll or wait for future updates.
+If a selector appears before its content, wait for a literal phrase and a quiet interval in that element.
+
+```bash
+domdistill read ./api.html --render --wait-for '#api' --wait-for-text 'listCoreV1Namespace' --stable-ms 200 --timeout 30
+```
+
+After DOMContentLoaded, `--wait-for-text` checks rendered `innerText` inside a visible CSS match (default `body`). Matching is case-sensitive and collapses whitespace. `--stable-ms` requires nonempty text on the same element across samples about 40 ms apart. A replacement element, missing match or busy scope restarts that interval. These waits ignore changes outside the selected element. Choose a specific scope for pages with ticking clocks or streaming updates. Stability alone can match a static placeholder. A final `--settle-ms` delay is optional. The render budget defaults to 15 seconds. Errors and timeouts fail the command. Computed styles, associated labels and the final document base are captured. The interactive tree reflects live values, checked controls and disabled states. Password, hidden and file inputs have their values stripped during rendering. Treat other form contents as sensitive. The snapshot excludes frame contents and shadow roots. It does not reuse a signed-in browser, scroll or monitor updates after capture.
 
 ## Testing & Verification
 

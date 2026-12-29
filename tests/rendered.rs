@@ -182,3 +182,107 @@ fn flex_layout_preserves_paths_even_when_markup_uses_adjacent_spans() {
         .success()
         .stdout(contains("PATCH /groups/{id}/items editGroup"));
 }
+
+#[test]
+fn text_waits_require_render_and_fit_the_budget() {
+    for args in [vec!["--wait-for-text", "done"], vec!["--stable-ms", "100"]] {
+        cli()
+            .args(["read", "-"])
+            .args(args)
+            .assert()
+            .failure()
+            .stderr(contains("--render"));
+    }
+    cli()
+        .args(["read", "-", "--render", "--wait-for-text", "  "])
+        .assert()
+        .failure()
+        .stderr(contains("nonempty"));
+    cli()
+        .args([
+            "read",
+            "-",
+            "--render",
+            "--stable-ms",
+            "800",
+            "--settle-ms",
+            "200",
+            "--timeout",
+            "1",
+        ])
+        .assert()
+        .failure()
+        .stderr(contains("--stable-ms"));
+}
+
+#[test]
+#[ignore = "requires Playwright and Chromium"]
+fn scoped_text_wait_ignores_other_matches_busy_state_and_unrelated_changes() {
+    let html = r#"<aside>Ready now</aside><main aria-busy=true>Ready now</main><footer></footer>
+    <script>
+    const m = document.querySelector('main');
+    setInterval(()=>document.querySelector('footer').textContent=Date.now(),20);
+    setTimeout(()=>{m.textContent='Loading';m.removeAttribute('aria-busy')},150);
+    setTimeout(()=>{m.innerHTML='<h2>Ready   now</h2><p>Part one</p>'},300);
+    setTimeout(()=>{m.innerHTML+='<p>Final content</p>'},400);
+    </script>"#;
+    cli()
+        .args([
+            "read",
+            "-",
+            "--render",
+            "--wait-for",
+            "main",
+            "--wait-for-text",
+            "Ready now",
+            "--stable-ms",
+            "180",
+        ])
+        .write_stdin(html)
+        .assert()
+        .success()
+        .stdout(contains("Final content"));
+}
+
+#[test]
+#[ignore = "requires Playwright and Chromium"]
+fn text_wait_is_literal_and_times_out_on_hidden_content() {
+    cli()
+        .args([
+            "read",
+            "-",
+            "--render",
+            "--wait-for-text",
+            "abc.*",
+            "--timeout",
+            "2",
+        ])
+        .write_stdin("<main>abc123<span style='display:none'>abc.*</span></main>")
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(contains("Render timeout"));
+}
+
+#[test]
+#[ignore = "requires Playwright and Chromium"]
+fn stability_restarts_when_a_placeholder_is_replaced() {
+    let html = r#"<main>First</main><script>
+      setTimeout(()=>document.querySelector('main').outerHTML='<main>First</main>',160);
+      setTimeout(()=>document.querySelector('main').textContent='Updated',320);
+    </script>"#;
+    cli()
+        .args([
+            "read",
+            "-",
+            "--render",
+            "--wait-for",
+            "main",
+            "--stable-ms",
+            "250",
+        ])
+        .write_stdin(html)
+        .assert()
+        .success()
+        .stdout(contains("Updated"));
+}

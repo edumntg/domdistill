@@ -20,6 +20,23 @@ pub fn render(
     selector: Option<&str>,
     settle_ms: u64,
 ) -> Result<FetchedDoc> {
+    render_when(target, timeout, selector, settle_ms, None, 0)
+}
+
+pub fn render_when(
+    target: &str,
+    timeout: u64,
+    selector: Option<&str>,
+    settle_ms: u64,
+    wait_text: Option<&str>,
+    stable_ms: u64,
+) -> Result<FetchedDoc> {
+    if wait_text.is_some_and(|s| s.trim().is_empty()) {
+        bail!("--wait-for-text requires nonempty text");
+    }
+    if stable_ms > 0 && stable_ms.saturating_add(settle_ms) >= timeout.saturating_mul(1000) {
+        bail!("--stable-ms and --settle-ms together must fit within the render timeout");
+    }
     if timeout == 0 || settle_ms >= timeout.saturating_mul(1000) {
         bail!("Rendering requires a positive timeout longer than --settle-ms");
     }
@@ -54,7 +71,7 @@ pub fn render(
             "Cannot start renderer. Set DOMDISTILL_PYTHON to a Python interpreter with Playwright",
         )?;
     let options = serde_json::json!({ "url":url, "html":html, "timeout":timeout,
-                                     "selector":selector, "settle_ms":settle_ms });
+                                     "selector":selector, "settle_ms":settle_ms, "text":wait_text, "stable_ms":stable_ms });
     let write = child
         .stdin
         .take()
