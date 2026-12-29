@@ -38,3 +38,13 @@ fn late_failures_survive_a_long_preamble_and_a_noisy_tail() {
         assert!(page.markdown.len() <= 4 * n);
     }
 }
+
+#[test]
+fn preserves_the_reproducer_after_a_long_trace() {
+    let html=format!("<main><h1>Issue</h1><pre>{}AttributeError: missing field</pre><p>Reproduce with</p><pre>run_example()</pre><pre>{}</pre></main>", "frame\n".repeat(500), "packages\n".repeat(200));
+    let page = distill_markdown("t", None, &html, 120);
+    assert!(page.markdown.contains("run_example()"));
+    assert!(page.markdown.contains("AttributeError"));
+    assert_eq!(page.markdown.matches("```").count() % 2, 0);
+    assert!(page.markdown.len() <= 480 && page.truncated);
+}

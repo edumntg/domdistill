@@ -73,14 +73,6 @@ pub(crate) fn diagnostic_excerpt(text: &str, limit: usize) -> Option<String> {
         context -= left - prev;
         left = prev;
     }
-    if right == end && right < text.len() {
-        let next = text[right + 1..]
-            .find('\n')
-            .map_or(text.len(), |n| right + 1 + n);
-        if next - right <= context && text[right..next].trim() != "```" {
-            right = next
-        }
-    }
     let head_room = (room - (right - left)).min(left);
     let mut head = &text[..text.floor_char_boundary(head_room)];
     if let Some((full, _)) = head.rsplit_once('\n') {
@@ -91,6 +83,24 @@ pub(crate) fn diagnostic_excerpt(text: &str, limit: usize) -> Option<String> {
     if head.lines().filter(|l| l.trim() == "```").count() % 2 == 1 {
         head = head.rsplit_once("```").unwrap().0;
     }
+    // An opening fence in the lead can free most of the budget. Spend the
+    // remaining space on complete lines after the exception, where issue
+    // reports often put a reproducer. Close any fence that is still open.
+    let mut open = in_code;
+    let available =
+        limit.saturating_sub(head.trim_end().len() + GAP.len() + fence.len() + 4 + END.len());
+    if right == end {
+        for line in text[right..].split_inclusive('\n') {
+            if right - left + line.len() > available {
+                break;
+            }
+            if line.trim() == "```" {
+                open = !open;
+            }
+            right += line.len();
+        }
+    }
+    let close = if open { "\n```" } else { "" };
     let tail = if right < text.len() { END } else { "" };
     Some(format!(
         "{}{GAP}{fence}{}{close}{tail}",
