@@ -26,6 +26,14 @@ struct Cli {
     #[arg(long, global = true)]
     wait_for: Option<String>,
 
+    /// Wait for literal rendered text inside --wait-for (default body)
+    #[arg(long, global = true)]
+    wait_for_text: Option<String>,
+
+    /// Require nonempty rendered text to stay unchanged this many milliseconds
+    #[arg(long, global = true)]
+    stable_ms: Option<u64>,
+
     /// Additional delay after DOMContentLoaded or --wait-for (default 0)
     #[arg(long, global = true)]
     settle_ms: Option<u64>,
@@ -105,8 +113,13 @@ fn main() {
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
-    if !cli.render && (cli.wait_for.is_some() || cli.settle_ms.is_some()) {
-        anyhow::bail!("--wait-for and --settle-ms require --render");
+    if !cli.render
+        && (cli.wait_for.is_some()
+            || cli.settle_ms.is_some()
+            || cli.wait_for_text.is_some()
+            || cli.stable_ms.is_some())
+    {
+        anyhow::bail!("--wait-for, --wait-for-text, --stable-ms and --settle-ms require --render");
     }
     let json = cli.json;
     let stdout = io::stdout();
@@ -114,11 +127,13 @@ fn run() -> Result<()> {
 
     let load = |target: &str| {
         if cli.render {
-            domdistill::render::render(
+            domdistill::render::render_when(
                 target,
                 cli.timeout,
                 cli.wait_for.as_deref(),
                 cli.settle_ms.unwrap_or(0),
+                cli.wait_for_text.as_deref(),
+                cli.stable_ms.unwrap_or(0),
             )
         } else {
             load_html(target, cli.timeout)
